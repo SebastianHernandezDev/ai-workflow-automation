@@ -37,6 +37,4 @@ class ValidationIssue(Base):
         Index("ix_validation_issues_code", "code"),
     )
 
-    result: Mapped["ExtractionResult"] = relationship(
-        back_populates="issues", lazy="raise"
-    )
+    result: Mapped["ExtractionResult"] = relationship(back_populates="issues", lazy="raise")

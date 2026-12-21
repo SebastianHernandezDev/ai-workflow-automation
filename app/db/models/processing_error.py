@@ -33,18 +33,14 @@ class ProcessingError(Base):
 
     id: Mapped[uuid.UUID] = uuid_pk()
     created_at: Mapped[datetime] = created_at_column()
-    document_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("documents.id", ondelete="CASCADE")
-    )
+    document_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
     # NULL when the failure happened before any job existed (e.g. ingestion).
     job_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     stage: Mapped[ErrorStage] = mapped_column(StrEnumType(ErrorStage, 16))
     error_code: Mapped[str] = mapped_column(String(64))
     message: Mapped[str] = mapped_column(String(1000))
     retryable: Mapped[bool] = mapped_column(Boolean)
-    details: Mapped[dict[str, Any]] = mapped_column(
-        JSONB, server_default=text("'{}'::jsonb")
-    )
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
 
     __table_args__ = (
         enum_check("stage", ErrorStage),

@@ -2,7 +2,8 @@
 
 ``TEST_DATABASE_URL`` names a database that the suite drops and recreates;
 never point it at a database whose data you want to keep. When the variable is
-not set, the database tests are skipped rather than failing.
+not set, the database tests are skipped locally, but fail in CI (``CI=true``)
+so that a misconfigured pipeline cannot pass by skipping them.
 """
 
 import hashlib
@@ -28,6 +29,8 @@ ROOT = Path(__file__).resolve().parents[2]
 def _test_url() -> str:
     url = os.environ.get("TEST_DATABASE_URL")
     if not url:
+        if os.environ.get("CI", "").lower() == "true":
+            pytest.fail("TEST_DATABASE_URL must be set when CI=true")
         pytest.skip("TEST_DATABASE_URL is not set")
     return url
 

@@ -9,7 +9,7 @@ PostgreSQL. Built with Python, FastAPI, SQLAlchemy, Pydantic and PostgreSQL.
 Work in progress. This repository is built in stages, and only what is listed
 under "Implemented" exists today.
 
-**Implemented (stage 3, part 2: data model)**
+**Implemented (stage 3: data model)**
 
 - SQLAlchemy 2.1 models for the five tables: `documents`, `processing_jobs`,
   `extraction_results`, `validation_issues`, `processing_errors`.
@@ -19,9 +19,17 @@ under "Implemented" exists today.
 - Integration tests against PostgreSQL 18 for the migration and for every
   database constraint.
 
+**Implemented (stage 4: environment)**
+
+- Typed settings from environment variables with pydantic-settings; secrets
+  are never printed in `repr` or validation errors.
+- Ruff (including Bandit security rules), strict mypy and pre-commit hooks.
+- GitHub Actions CI: lint and type checks, and the test suite against
+  PostgreSQL 18 on Python 3.12 and 3.13. Dependabot keeps dependencies and
+  pinned actions up to date.
+
 **Planned (not implemented yet)**
 
-- Environment tooling (Ruff, mypy, pre-commit, CI): stage 4.
 - REST API with FastAPI: stage 5.
 - File and message ingestion, with type and size limits: stage 6.
 - LLM integration (Anthropic Claude behind a provider interface, plus a fake
@@ -55,6 +63,16 @@ at data you want to keep. Without the variable the database tests are skipped.
 
 ```bash
 uv run pytest
+```
+
+## Development
+
+```bash
+uv run pre-commit install     # run the checks on every commit
+uv run ruff check .           # lint
+uv run ruff format .          # format
+uv run mypy                   # strict type check
+uv run pytest                 # tests with coverage report
 ```
 
 ## Data model in brief

@@ -36,26 +36,20 @@ class ProcessingJob(Base):
 
     id: Mapped[uuid.UUID] = uuid_pk()
     created_at: Mapped[datetime] = created_at_column()
-    document_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("documents.id", ondelete="CASCADE")
-    )
+    document_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
     status: Mapped[JobStatus] = mapped_column(
         StrEnumType(JobStatus, 16), server_default=JobStatus.QUEUED.value
     )
     attempts: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"))
     max_attempts: Mapped[int] = mapped_column(SmallInteger, server_default=text("3"))
-    run_after: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    run_after: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     locked_by: Mapped[str | None] = mapped_column(String(128))
     locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = updated_at_column()
 
     __table_args__ = (
         enum_check("status", JobStatus),
-        CheckConstraint(
-            "attempts >= 0 AND attempts <= max_attempts", name="attempts_range"
-        ),
+        CheckConstraint("attempts >= 0 AND attempts <= max_attempts", name="attempts_range"),
         CheckConstraint("max_attempts >= 1", name="max_attempts_positive"),
         # A running job always has an owner and a lock time; other states never do.
         CheckConstraint(

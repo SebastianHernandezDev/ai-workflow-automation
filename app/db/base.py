@@ -33,7 +33,8 @@ class Base(DeclarativeBase):
 
     # Fetch server-generated values (created_at, updated_at) right after INSERT/UPDATE
     # instead of lazily on first access.
-    __mapper_args__ = {"eager_defaults": True}
+    # Typed as Any by SQLAlchemy itself, so ClassVar is not allowed here.
+    __mapper_args__: Any = {"eager_defaults": True}  # noqa: RUF012
 
 
 class StrEnumType[E: StrEnum](TypeDecorator[E]):
@@ -78,6 +79,4 @@ def created_at_column() -> Mapped[datetime]:
 
 def updated_at_column() -> Mapped[datetime]:
     # onupdate only fires for ORM/Core UPDATEs issued through SQLAlchemy.
-    return mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
-    )
+    return mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

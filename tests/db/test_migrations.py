@@ -25,9 +25,7 @@ TABLES = {
 @pytest.fixture
 def empty_database_url(database_url: str) -> Iterator[str]:
     parsed = make_url(database_url)
-    url = parsed.set(database=f"{parsed.database}_migrations").render_as_string(
-        hide_password=False
-    )
+    url = parsed.set(database=f"{parsed.database}_migrations").render_as_string(hide_password=False)
     recreate_database(url)
     yield url
 
@@ -59,7 +57,7 @@ def test_t02_downgrade_then_upgrade(empty_database_url: str) -> None:
     assert _tables(empty_database_url) == {"alembic_version"}
 
     command.upgrade(config, "head")
-    assert TABLES <= _tables(empty_database_url)
+    assert _tables(empty_database_url) >= TABLES
 
 
 def test_t03_models_match_migration(empty_database_url: str) -> None:

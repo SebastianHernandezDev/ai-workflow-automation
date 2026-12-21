@@ -1,18 +1,19 @@
 """Alembic environment.
 
 The URL comes from ``sqlalchemy.url`` when a caller sets it programmatically
-(the test suite does), otherwise from ``DATABASE_URL``. It is never read from
-alembic.ini, so no credentials end up in the repository.
+(the test suite does), otherwise from ``DATABASE_URL`` through the application
+settings. It is never read from alembic.ini, so no credentials end up in the
+repository.
 """
 
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import create_engine, pool
+from sqlalchemy import Connection, create_engine, pool
 
 import app.db.models  # noqa: F401  (registers every table on Base.metadata)
+from app.core.config import get_settings
 from app.db.base import Base
-from app.db.session import get_database_url
 
 config = context.config
 
@@ -23,7 +24,9 @@ target_metadata = Base.metadata
 
 
 def _url() -> str:
-    return config.get_main_option("sqlalchemy.url") or get_database_url()
+    return (
+        config.get_main_option("sqlalchemy.url") or get_settings().database_url.get_secret_value()
+    )
 
 
 def run_migrations_offline() -> None:
@@ -39,16 +42,19 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-    connectable = config.attributes.get("connection")
-    if connectable is None:
-        connectable = create_engine(_url(), poolclass=pool.NullPool)
-        with connectable.connect() as connection:
-            _run(connection)
-    else:
-        _run(connectable)
+    connection: Connection | None = config.attributes.get("connection")
+    if connection is not None:
+        _run(connection)
+        return
+    engine = create_engine(_url(), poolclass=pool.NullPool)
+    try:
+        with engine.connect() as new_connection:
+            _run(new_connection)
+    finally:
+        engine.dispose()
 
 
-def _run(connection) -> None:  # type: ignore[no-untyped-def]
+def _run(connection: Connection) -> None:
     context.configure(
         connection=connection,
         target_metadata=target_metadata,

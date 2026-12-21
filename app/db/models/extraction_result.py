@@ -34,9 +34,7 @@ class ExtractionResult(Base):
 
     id: Mapped[uuid.UUID] = uuid_pk()
     created_at: Mapped[datetime] = created_at_column()
-    document_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("documents.id", ondelete="CASCADE")
-    )
+    document_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
     job_id: Mapped[uuid.UUID] = mapped_column(Uuid)
     profile: Mapped[Profile] = mapped_column(StrEnumType(Profile, 32))
     schema_version: Mapped[str] = mapped_column(String(16))
@@ -48,9 +46,7 @@ class ExtractionResult(Base):
     raw_output: Mapped[str] = mapped_column(Text)
     # Validated payload; amounts are JSON strings, never floats (D-9).
     data: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
-    validation_status: Mapped[ValidationStatus] = mapped_column(
-        StrEnumType(ValidationStatus, 16)
-    )
+    validation_status: Mapped[ValidationStatus] = mapped_column(StrEnumType(ValidationStatus, 16))
     stop_reason: Mapped[str | None] = mapped_column(String(32))
     input_tokens: Mapped[int | None] = mapped_column(Integer)
     output_tokens: Mapped[int | None] = mapped_column(Integer)
@@ -72,9 +68,7 @@ class ExtractionResult(Base):
             "output_tokens IS NULL OR output_tokens >= 0",
             name="output_tokens_non_negative",
         ),
-        CheckConstraint(
-            "latency_ms IS NULL OR latency_ms >= 0", name="latency_ms_non_negative"
-        ),
+        CheckConstraint("latency_ms IS NULL OR latency_ms >= 0", name="latency_ms_non_negative"),
         CheckConstraint(
             "estimated_cost_usd IS NULL OR estimated_cost_usd >= 0",
             name="estimated_cost_usd_non_negative",

@@ -7,6 +7,7 @@ from collections.abc import Callable
 from enum import StrEnum
 from typing import Any
 
+import psycopg
 import pytest
 from sqlalchemy import Engine, inspect, select, text
 from sqlalchemy.exc import IntegrityError
@@ -42,23 +43,27 @@ def _insert_raw(db: Session, table: str, values: dict[str, Any]) -> None:
     """INSERT bypassing the ORM, so invalid enum strings reach the database."""
     columns = ", ".join(values)
     params = ", ".join(f":{key}" for key in values)
-    db.execute(text(f"INSERT INTO {table} ({columns}) VALUES ({params})"), values)
+    # Table and column names come from constants in this module, values are bound.
+    sql = f"INSERT INTO {table} ({columns}) VALUES ({params})"  # noqa: S608
+    db.execute(text(sql), values)
 
 
-def _assert_rejected(
-    db: Session, constraint: str | set[str], action: Callable[[], None]
-) -> None:
+def constraint_name(error: IntegrityError) -> str | None:
+    """Name of the constraint that PostgreSQL reported as violated."""
+    assert isinstance(error.orig, psycopg.Error)
+    return error.orig.diag.constraint_name
+
+
+def _assert_rejected(db: Session, constraint: str | set[str], action: Callable[[], None]) -> None:
     """``action`` must fail with an IntegrityError raised by ``constraint``.
 
     A set is accepted when a value necessarily breaks more than one rule;
     PostgreSQL reports the first failing CHECK in name order.
     """
     expected = {constraint} if isinstance(constraint, str) else constraint
-    with pytest.raises(IntegrityError) as excinfo:
-        with db.begin_nested():
-            action()
-    assert excinfo.value.orig is not None
-    assert getattr(excinfo.value.orig.diag, "constraint_name", None) in expected
+    with pytest.raises(IntegrityError) as excinfo, db.begin_nested():
+        action()
+    assert constraint_name(excinfo.value) in expected
 
 
 # --------------------------------------------------------------------- T-04
@@ -120,9 +125,7 @@ JOB_CHECKS = [
 
 
 @pytest.mark.parametrize(("constraint", "bad_values"), JOB_CHECKS)
-def test_t04_job_checks(
-    session: Session, constraint: str, bad_values: dict[str, Any]
-) -> None:
+def test_t04_job_checks(session: Session, constraint: str, bad_values: dict[str, Any]) -> None:
     document = make_message_document()
     session.add(document)
     session.flush()
@@ -161,9 +164,7 @@ RESULT_CHECKS = [
 
 
 @pytest.mark.parametrize(("constraint", "bad_values"), RESULT_CHECKS)
-def test_t04_result_checks(
-    session: Session, constraint: str, bad_values: dict[str, Any]
-) -> None:
+def test_t04_result_checks(session: Session, constraint: str, bad_values: dict[str, Any]) -> None:
     _, job, _ = add_document_with_result(session)
     base: dict[str, Any] = {
         "document_id": job.document_id,
@@ -180,9 +181,7 @@ def test_t04_result_checks(
     }
     _insert_raw(session, "extraction_results", base)  # valid: unparseable output
     row = {**base, "validation_status": "valid", "data": '{"total": "1.00"}', **bad_values}
-    _assert_rejected(
-        session, constraint, lambda: _insert_raw(session, "extraction_results", row)
-    )
+    _assert_rejected(session, constraint, lambda: _insert_raw(session, "extraction_results", row))
 
 
 @pytest.mark.parametrize(
@@ -193,9 +192,7 @@ def test_t04_result_checks(
         ("ck_validation_issues_code_format", {"code": "AB"}),
     ],
 )
-def test_t04_issue_checks(
-    session: Session, constraint: str, bad_values: dict[str, Any]
-) -> None:
+def test_t04_issue_checks(session: Session, constraint: str, bad_values: dict[str, Any]) -> None:
     _, _, result = add_document_with_result(session)
     base = {"result_id": result.id, "code": "E_LG", "severity": "error", "message": "x"}
     _insert_raw(session, "validation_issues", base)
@@ -213,9 +210,7 @@ def test_t04_issue_checks(
         ("ck_processing_errors_error_code_format", {"error_code": "llm-timeout"}),
     ],
 )
-def test_t04_error_checks(
-    session: Session, constraint: str, bad_values: dict[str, Any]
-) -> None:
+def test_t04_error_checks(session: Session, constraint: str, bad_values: dict[str, Any]) -> None:
     document = make_message_document()
     session.add(document)
     session.flush()
@@ -274,9 +269,7 @@ def test_t04_every_check_constraint_is_exercised(engine: Engine) -> None:
 def test_t05_delete_document_cascades(session: Session) -> None:
     document, job, result = add_document_with_result(session)
     session.add(
-        ValidationIssue(
-            result_id=result.id, code="E_LG", severity=Severity.WARNING, message="x"
-        )
+        ValidationIssue(result_id=result.id, code="E_LG", severity=Severity.WARNING, message="x")
     )
     session.add(
         ProcessingError(
@@ -374,9 +367,7 @@ def test_t07_one_active_job_per_document(session: Session) -> None:
     session.flush()
 
 
-def test_t07_one_active_job_under_concurrency(
-    engine: Engine, committed_session: Session
-) -> None:
+def test_t07_one_active_job_under_concurrency(engine: Engine, committed_session: Session) -> None:
     document = make_message_document()
     committed_session.add(document)
     committed_session.commit()
@@ -417,8 +408,7 @@ def test_t07_one_active_job_under_concurrency(
     assert waited, "the second insert did not wait for the first transaction"
     error = outcome.get("error")
     assert isinstance(error, IntegrityError), f"expected IntegrityError, got {error!r}"
-    assert error.orig is not None
-    assert error.orig.diag.constraint_name == "uq_processing_jobs_document_id_active"
+    assert constraint_name(error) == "uq_processing_jobs_document_id_active"
 
 
 # --------------------------------------------------------------------- T-08

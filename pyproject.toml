@@ -9,11 +9,16 @@ dependencies = [
     "sqlalchemy>=2.1,<2.2",
     "alembic>=1.20,<1.21",
     "psycopg[binary]>=3.3,<3.4",
+    "pydantic-settings>=2.16,<3",
 ]
 
 [dependency-groups]
 dev = [
+    "mypy>=2.5,<3",
+    "pre-commit>=4.7,<5",
     "pytest>=9",
+    "pytest-cov>=7.1,<8",
+    "ruff>=0.17.8,<0.18",
 ]
 
 [build-system]
@@ -25,4 +30,25 @@ packages = ["app"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra --strict-markers"
+addopts = "-ra --strict-markers --cov=app --cov-report=term-missing"
+
+[tool.coverage.run]
+branch = true
+source = ["app"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+# assert is how pytest checks results.
+"tests/**" = ["S101"]
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+files = ["app", "migrations", "tests"]
+plugins = ["pydantic.mypy"]

@@ -17,14 +17,12 @@ from tests.db.conftest import add_document_with_result, make_message_document
 
 
 def test_t10_amounts_keep_their_exact_decimal_value(session: Session) -> None:
-    _, job, result = add_document_with_result(session)
+    _, _, result = add_document_with_result(session)
     result.data = {"total": "110.00", "tax_rate": "0.005", "lines": [{"amount": "0.10"}]}
     session.flush()
     session.expire(result)
 
-    stored = session.scalars(
-        select(ExtractionResult).where(ExtractionResult.id == result.id)
-    ).one()
+    stored = session.scalars(select(ExtractionResult).where(ExtractionResult.id == result.id)).one()
 
     assert stored.data is not None
     assert Decimal(stored.data["total"]) == Decimal("110.00")

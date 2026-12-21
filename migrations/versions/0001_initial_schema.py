@@ -13,6 +13,7 @@ Create Date: 2026-12-21
 """
 
 from collections.abc import Sequence
+from typing import Any
 
 import sqlalchemy as sa
 from alembic import op
@@ -29,20 +30,16 @@ EMPTY_JSON = sa.text("'{}'::jsonb")
 CODE_FORMAT = "'^[A-Z][A-Z0-9_]{2,63}$'"
 
 
-def _id() -> sa.Column:
+def _id() -> sa.Column[Any]:
     return sa.Column("id", sa.Uuid(), server_default=UUIDV7, nullable=False)
 
 
-def _created_at() -> sa.Column:
-    return sa.Column(
-        "created_at", sa.DateTime(timezone=True), server_default=NOW, nullable=False
-    )
+def _created_at() -> sa.Column[Any]:
+    return sa.Column("created_at", sa.DateTime(timezone=True), server_default=NOW, nullable=False)
 
 
-def _updated_at() -> sa.Column:
-    return sa.Column(
-        "updated_at", sa.DateTime(timezone=True), server_default=NOW, nullable=False
-    )
+def _updated_at() -> sa.Column[Any]:
+    return sa.Column("updated_at", sa.DateTime(timezone=True), server_default=NOW, nullable=False)
 
 
 # Every name is wrapped in op.f(): it marks the name as final so that the naming
@@ -71,9 +68,7 @@ def upgrade() -> None:
             server_default=EMPTY_JSON,
             nullable=False,
         ),
-        sa.Column(
-            "status", sa.String(16), server_default="received", nullable=False
-        ),
+        sa.Column("status", sa.String(16), server_default="received", nullable=False),
         sa.Column("current_result_id", sa.Uuid()),
         _updated_at(),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_documents")),
@@ -86,8 +81,7 @@ def upgrade() -> None:
             name=op.f("ck_documents_profile_allowed"),
         ),
         sa.CheckConstraint(
-            "status IN ('received', 'queued', 'processing', 'completed',"
-            " 'needs_review', 'failed')",
+            "status IN ('received', 'queued', 'processing', 'completed', 'needs_review', 'failed')",
             name=op.f("ck_documents_status_allowed"),
         ),
         sa.CheckConstraint("size_bytes > 0", name=op.f("ck_documents_size_bytes_positive")),
@@ -102,17 +96,14 @@ def upgrade() -> None:
             name=op.f("ck_documents_source_fields"),
         ),
         sa.CheckConstraint(
-            "status NOT IN ('completed', 'needs_review')"
-            " OR current_result_id IS NOT NULL",
+            "status NOT IN ('completed', 'needs_review') OR current_result_id IS NOT NULL",
             name=op.f("ck_documents_result_required"),
         ),
         sa.UniqueConstraint(
             "profile", "content_sha256", name=op.f("uq_documents_profile_content_sha256")
         ),
     )
-    op.create_index(
-        "ix_documents_status_created_at", "documents", ["status", "created_at"]
-    )
+    op.create_index("ix_documents_status_created_at", "documents", ["status", "created_at"])
 
     op.create_table(
         "processing_jobs",
@@ -120,18 +111,14 @@ def upgrade() -> None:
         _created_at(),
         sa.Column("document_id", sa.Uuid(), nullable=False),
         sa.Column("status", sa.String(16), server_default="queued", nullable=False),
-        sa.Column(
-            "attempts", sa.SmallInteger(), server_default=sa.text("0"), nullable=False
-        ),
+        sa.Column("attempts", sa.SmallInteger(), server_default=sa.text("0"), nullable=False),
         sa.Column(
             "max_attempts",
             sa.SmallInteger(),
             server_default=sa.text("3"),
             nullable=False,
         ),
-        sa.Column(
-            "run_after", sa.DateTime(timezone=True), server_default=NOW, nullable=False
-        ),
+        sa.Column("run_after", sa.DateTime(timezone=True), server_default=NOW, nullable=False),
         sa.Column("locked_by", sa.String(128)),
         sa.Column("locked_at", sa.DateTime(timezone=True)),
         _updated_at(),
@@ -157,9 +144,7 @@ def upgrade() -> None:
             "(status = 'running') = (locked_by IS NOT NULL AND locked_at IS NOT NULL)",
             name=op.f("ck_processing_jobs_lock_consistent"),
         ),
-        sa.UniqueConstraint(
-            "id", "document_id", name=op.f("uq_processing_jobs_id_document_id")
-        ),
+        sa.UniqueConstraint("id", "document_id", name=op.f("uq_processing_jobs_id_document_id")),
     )
     op.create_index(
         "uq_processing_jobs_document_id_active",
@@ -180,9 +165,7 @@ def upgrade() -> None:
         ["locked_at"],
         postgresql_where=sa.text("status = 'running'"),
     )
-    op.create_index(
-        "ix_processing_jobs_document_id", "processing_jobs", ["document_id"]
-    )
+    op.create_index("ix_processing_jobs_document_id", "processing_jobs", ["document_id"])
 
     op.create_table(
         "extraction_results",
@@ -249,9 +232,7 @@ def upgrade() -> None:
             "estimated_cost_usd IS NULL OR estimated_cost_usd >= 0",
             name=op.f("ck_extraction_results_estimated_cost_usd_non_negative"),
         ),
-        sa.UniqueConstraint(
-            "id", "document_id", name=op.f("uq_extraction_results_id_document_id")
-        ),
+        sa.UniqueConstraint("id", "document_id", name=op.f("uq_extraction_results_id_document_id")),
     )
     op.create_index(
         "ix_extraction_results_document_id_created_at",
@@ -281,13 +262,9 @@ def upgrade() -> None:
             "severity IN ('error', 'warning')",
             name=op.f("ck_validation_issues_severity_allowed"),
         ),
-        sa.CheckConstraint(
-            f"code ~ {CODE_FORMAT}", name=op.f("ck_validation_issues_code_format")
-        ),
+        sa.CheckConstraint(f"code ~ {CODE_FORMAT}", name=op.f("ck_validation_issues_code_format")),
     )
-    op.create_index(
-        "ix_validation_issues_result_id", "validation_issues", ["result_id"]
-    )
+    op.create_index("ix_validation_issues_result_id", "validation_issues", ["result_id"])
     op.create_index("ix_validation_issues_code", "validation_issues", ["code"])
 
     op.create_table(
@@ -300,9 +277,7 @@ def upgrade() -> None:
         sa.Column("error_code", sa.String(64), nullable=False),
         sa.Column("message", sa.String(1000), nullable=False),
         sa.Column("retryable", sa.Boolean(), nullable=False),
-        sa.Column(
-            "details", postgresql.JSONB(), server_default=EMPTY_JSON, nullable=False
-        ),
+        sa.Column("details", postgresql.JSONB(), server_default=EMPTY_JSON, nullable=False),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_processing_errors")),
         sa.ForeignKeyConstraint(
             ["document_id"],

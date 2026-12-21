@@ -64,9 +64,7 @@ class Document(Base):
         enum_check("profile", Profile),
         enum_check("status", DocumentStatus),
         CheckConstraint("size_bytes > 0", name="size_bytes_positive"),
-        CheckConstraint(
-            "content_sha256 ~ '^[0-9a-f]{64}$'", name="content_sha256_format"
-        ),
+        CheckConstraint("content_sha256 ~ '^[0-9a-f]{64}$'", name="content_sha256_format"),
         CheckConstraint(
             "(source_type = 'file' AND original_filename IS NOT NULL"
             " AND mime_type IS NOT NULL AND storage_path IS NOT NULL)"
