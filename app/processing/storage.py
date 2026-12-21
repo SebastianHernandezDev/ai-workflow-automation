@@ -28,6 +28,10 @@ class FileStorage(Protocol):
         """Remove a stored file; missing files are ignored."""
         ...
 
+    def read(self, path: str) -> bytes:
+        """Content of a stored file. Raises FileNotFoundError if it is missing."""
+        ...
+
 
 class LocalFileStorage:
     def __init__(self, root: Path) -> None:
@@ -55,6 +59,9 @@ class LocalFileStorage:
 
     def delete(self, path: str) -> None:
         self._resolve(path).unlink(missing_ok=True)
+
+    def read(self, path: str) -> bytes:
+        return self._resolve(path).read_bytes()
 
     def _resolve(self, relative: str) -> Path:
         target = (self.root / relative).resolve()

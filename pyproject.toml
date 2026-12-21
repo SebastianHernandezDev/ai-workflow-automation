@@ -13,6 +13,7 @@ dependencies = [
     "fastapi>=0.168,<0.169",
     "uvicorn>=0.58,<0.59",
     "python-multipart>=0.0.37,<0.1",
+    "pypdf>=7.4,<8",
 ]
 
 [dependency-groups]

@@ -42,11 +42,24 @@ under "Implemented" exists today.
 - File type checked by content (PDF signature or valid UTF-8 text), never by
   extension; client file names are sanitized and never used as paths.
 
-Queued documents are not processed yet: the worker arrives in stage 6.
+**Implemented (stage 6: processing and worker)**
+
+- Worker process (`python -m app.worker`) with a PostgreSQL queue
+  (`FOR UPDATE SKIP LOCKED`), so several workers can run safely in parallel.
+- Text extraction from UTF-8 text and PDF (pypdf). PDFs are parsed in a child
+  process with time, memory and page limits.
+- Normalization: Unicode NFC, control and invisible format characters removed
+  (a common way to hide prompt-injection text), whitespace tidied.
+- Retries with exponential backoff and jitter for transient errors,
+  immediate failure for permanent ones, every failure recorded in
+  `processing_errors`. Jobs of a crashed worker are recovered after a lock
+  timeout; graceful shutdown on SIGTERM/SIGINT.
+- **The extraction step is simulated.** Until stage 7 the worker uses a fake
+  extractor: results are stored with `llm_provider = "fake"` and contain no
+  real data.
 
 **Planned (not implemented yet)**
 
-- File and message ingestion, with type and size limits: stage 6.
 - LLM integration (Anthropic Claude behind a provider interface, plus a fake
   provider for tests): stage 7.
 - Pydantic extraction schemas and business validation rules: stage 8.
@@ -69,6 +82,7 @@ uv sync
 set -a && source .env && set +a
 uv run alembic upgrade head
 uv run uvicorn app.main:create_app --factory --reload
+uv run python -m app.worker     # in a second terminal
 ```
 
 Interactive API docs: http://127.0.0.1:8000/docs (disabled when `APP_ENV=production`).
