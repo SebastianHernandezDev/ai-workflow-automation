@@ -334,7 +334,14 @@ def test_w08_stale_worker_cannot_write(
 
 # --------------------------------------------------------------------- W-11
 
+# On Windows, SIGTERM is not delivered as a catchable signal: os.kill and
+# Popen.send_signal terminate the process outright (only Ctrl+C is graceful).
+posix_signals = pytest.mark.skipif(
+    sys.platform == "win32", reason="SIGTERM terminates the process on Windows"
+)
 
+
+@posix_signals
 def test_w11_sigterm_finishes_the_current_job(
     make_queue: QueueFactory,
     pipeline: Pipeline,
@@ -363,6 +370,7 @@ def test_w11_sigterm_finishes_the_current_job(
     assert statuses == {DocumentStatus.COMPLETED, DocumentStatus.QUEUED}
 
 
+@posix_signals
 def test_w11_worker_process_exits_cleanly_on_sigterm(database_url: str, tmp_path: Path) -> None:
     env = {
         **os.environ,
