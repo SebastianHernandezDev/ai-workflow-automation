@@ -30,7 +30,7 @@ from app.domain.enums import (
     SourceType,
     ValidationStatus,
 )
-from tests.db.conftest import (
+from tests.fixtures.database import (
     add_document_with_result,
     make_file_document,
     make_job,

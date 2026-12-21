@@ -13,13 +13,23 @@ from app.core.config import MIB, Settings
 ROOT = Path(__file__).resolve().parents[2]
 PASSWORD = "s3cr3t-Pa55word"  # noqa: S105 - test value, not a credential
 API_KEY = "sk-test-0123456789abcdef"
+APP_API_KEY = "app-key-for-tests-0123456789-abcdefghij"
 VALID_URL = f"postgresql+psycopg://app:{PASSWORD}@localhost:5432/app"
 
 
 @pytest.fixture(autouse=True)
 def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("DATABASE_URL", "APP_ENV", "ANTHROPIC_API_KEY", "MAX_UPLOAD_BYTES"):
+    for name in (
+        "DATABASE_URL",
+        "API_KEY",
+        "APP_ENV",
+        "ANTHROPIC_API_KEY",
+        "MAX_UPLOAD_BYTES",
+        "STORAGE_DIR",
+    ):
         monkeypatch.delenv(name, raising=False)
+    # Required everywhere; individual tests override or remove it.
+    monkeypatch.setenv("API_KEY", APP_API_KEY)
 
 
 def _settings() -> Settings:
@@ -39,7 +49,8 @@ def test_c01_valid_settings_and_defaults(monkeypatch: pytest.MonkeyPatch) -> Non
     assert settings.database_url.get_secret_value() == VALID_URL
     assert settings.app_env == "local"
     assert settings.anthropic_api_key is None
-    assert settings.max_upload_bytes == 5 * MIB
+    assert settings.max_upload_bytes == 10 * MIB
+    assert settings.storage_dir == Path("storage")
 
 
 @pytest.mark.parametrize(
@@ -63,6 +74,7 @@ def test_c03_secrets_do_not_appear_in_repr(monkeypatch: pytest.MonkeyPatch) -> N
     for text in (repr(settings), str(settings), str(settings.model_dump())):
         assert PASSWORD not in text
         assert API_KEY not in text
+        assert APP_API_KEY not in text
 
 
 def test_c03_secrets_do_not_appear_in_validation_errors(
@@ -76,6 +88,17 @@ def test_c03_secrets_do_not_appear_in_validation_errors(
     message = str(excinfo.value)
     assert PASSWORD not in message
     assert API_KEY not in message
+
+
+def test_c06_api_key_is_required_and_long_enough(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", VALID_URL)
+    monkeypatch.delenv("API_KEY")
+    with pytest.raises(ValidationError, match="api_key"):
+        _settings()
+    monkeypatch.setenv("API_KEY", "short-key")
+    with pytest.raises(ValidationError, match="api_key") as excinfo:
+        _settings()
+    assert "short-key" not in str(excinfo.value)
 
 
 @pytest.mark.parametrize("value", ["0", "-1", str(20 * MIB + 1), "five"])

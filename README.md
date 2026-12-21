@@ -28,9 +28,24 @@ under "Implemented" exists today.
   PostgreSQL 18 on Python 3.12 and 3.13. Dependabot keeps dependencies and
   pinned actions up to date.
 
+**Implemented (stage 5: REST API)**
+
+- `POST /api/v1/documents` (PDF or UTF-8 text) and `POST /api/v1/messages`:
+  respond `202 Accepted` and store the document and its queued job in one
+  transaction. Identical content for the same profile returns the existing
+  document (`200`, `duplicate: true`).
+- `GET /api/v1/documents` (filters and cursor pagination),
+  `GET /api/v1/documents/{id}`, `POST /api/v1/documents/{id}/reprocess`,
+  `GET /api/v1/profiles` and `GET /health`.
+- API key authentication (`X-API-Key`), request ids, a request body size
+  limit and RFC 9457 `problem+json` errors that never expose internals.
+- File type checked by content (PDF signature or valid UTF-8 text), never by
+  extension; client file names are sanitized and never used as paths.
+
+Queued documents are not processed yet: the worker arrives in stage 6.
+
 **Planned (not implemented yet)**
 
-- REST API with FastAPI: stage 5.
 - File and message ingestion, with type and size limits: stage 6.
 - LLM integration (Anthropic Claude behind a provider interface, plus a fake
   provider for tests): stage 7.
@@ -53,6 +68,14 @@ docker compose up -d db       # PostgreSQL 18 on 127.0.0.1:5432
 uv sync
 set -a && source .env && set +a
 uv run alembic upgrade head
+uv run uvicorn app.main:create_app --factory --reload
+```
+
+Interactive API docs: http://127.0.0.1:8000/docs (disabled when `APP_ENV=production`).
+
+```bash
+curl -H "X-API-Key: $API_KEY" -F file=@invoice.pdf -F profile=invoice \
+  http://127.0.0.1:8000/api/v1/documents
 ```
 
 ## Tests

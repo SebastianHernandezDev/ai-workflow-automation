@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.db.models import Document, ExtractionResult, ProcessingJob
 from app.domain.enums import DocumentStatus
-from tests.db.conftest import add_document_with_result, make_message_document
+from tests.fixtures.database import add_document_with_result, make_message_document
 
 # T-09 (issue codes exist in the rule catalogue) is planned for stage 8,
 # when the validation rules are implemented.

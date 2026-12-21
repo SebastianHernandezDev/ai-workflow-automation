@@ -11,7 +11,7 @@ from alembic import command
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import make_url
 
-from tests.db.conftest import alembic_config, recreate_database
+from tests.fixtures.database import alembic_config, recreate_database
 
 TABLES = {
     "documents",

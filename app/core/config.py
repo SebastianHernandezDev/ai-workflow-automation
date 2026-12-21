@@ -6,6 +6,7 @@ tracebacks, and validation errors never echo the raw input
 """
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator
@@ -24,11 +25,16 @@ class Settings(BaseSettings):
     )
 
     database_url: SecretStr
+    # Clients send it in the X-API-Key header. Generate one with:
+    #   python -c "import secrets; print(secrets.token_urlsafe(32))"
+    api_key: SecretStr = Field(min_length=32)
     app_env: Literal["local", "test", "production"] = "local"
     # Required from stage 7 (LLM integration); optional until then.
     anthropic_api_key: SecretStr | None = None
-    # Upload size limit, enforced by the ingestion module (stage 6).
-    max_upload_bytes: int = Field(default=5 * MIB, ge=1, le=20 * MIB)
+    # Maximum size of an uploaded file or of a message body.
+    max_upload_bytes: int = Field(default=10 * MIB, ge=1, le=20 * MIB)
+    # Root directory for original uploaded files (local storage).
+    storage_dir: Path = Path("storage")
 
     @field_validator("database_url")
     @classmethod

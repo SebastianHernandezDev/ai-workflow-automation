@@ -10,10 +10,14 @@ dependencies = [
     "alembic>=1.20,<1.21",
     "psycopg[binary]>=3.3,<3.4",
     "pydantic-settings>=2.16,<3",
+    "fastapi>=0.168,<0.169",
+    "uvicorn>=0.58,<0.59",
+    "python-multipart>=0.0.37,<0.1",
 ]
 
 [dependency-groups]
 dev = [
+    "httpx2>=2.18,<3",
     "mypy>=2.5,<3",
     "pre-commit>=4.7,<5",
     "pytest>=9",
