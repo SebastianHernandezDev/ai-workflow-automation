@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -9,6 +10,7 @@ from app.domain.enums import (
     DocumentStatus,
     ErrorStage,
     Profile,
+    Severity,
     SourceType,
     ValidationStatus,
 )
@@ -44,12 +46,26 @@ class AcceptedDocumentOut(DocumentOut):
     )
 
 
+class IssueOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    code: str
+    severity: Severity
+    field_path: str | None
+    message: str
+
+
 class ResultSummaryOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
     validation_status: ValidationStatus
     created_at: datetime
+    data: dict[str, Any] | None = Field(
+        description="Validated extraction; amounts are decimal strings, never floats. "
+        "null when the output did not match the schema."
+    )
+    issues: list[IssueOut] = Field(description="Business-rule findings, in rule order.")
 
 
 class ErrorSummaryOut(BaseModel):

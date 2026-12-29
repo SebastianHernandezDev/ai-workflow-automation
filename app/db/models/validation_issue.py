@@ -28,7 +28,7 @@ class ValidationIssue(Base):
     severity: Mapped[Severity] = mapped_column(StrEnumType(Severity, 8))
     message: Mapped[str] = mapped_column(String(1000))
     # Structured context, e.g. expected/actual amounts and tolerance (D-6).
-    details: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    details: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
 
     __table_args__ = (
         enum_check("severity", Severity),

@@ -54,7 +54,7 @@ class Worker:
                     "Job %s is no longer owned by this worker; failure discarded", job.job_id
                 )
             return True
-        if self.queue.complete(job, output.normalized_text, output.outcome):
+        if self.queue.complete(job, output.normalized_text, output.run, output.report):
             logger.info("Job %s succeeded", job.job_id)
         else:
             logger.warning("Job %s is no longer owned by this worker; result discarded", job.job_id)

@@ -104,6 +104,8 @@ class ExtractionResult(Base):
     issues: Mapped[list["ValidationIssue"]] = relationship(
         back_populates="result",
         lazy="raise",
+        # uuidv7 ids follow insertion order: issues come back in rule order.
+        order_by="ValidationIssue.id",
         cascade="all, delete-orphan",
         passive_deletes=True,
     )

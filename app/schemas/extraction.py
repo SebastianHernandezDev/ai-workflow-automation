@@ -3,8 +3,8 @@
 These are the Pydantic models of the approved extraction schema design
 (revision 6.1, which keeps the v1.0 fields unchanged). They define the shape of
 the answer only: fields, types, enums, nulls and format checks (layer 1).
-Business rules (layer 2: totals, tolerances, values present in the source) are
-stage 8.
+Business rules (layer 2: totals, tolerances, values present in the source)
+live in ``app.validators``.
 
 Conventions from the design:
 
@@ -159,13 +159,12 @@ class InvoiceExtraction(_Extraction):
 
     @model_validator(mode="after")
     def _non_negative_deductions(self) -> "InvoiceExtraction":
-        # C3 and C4. On credit notes they apply after the sign normalization,
-        # which belongs to the stage 8 reconciliation, so they are checked there.
-        if self.document_kind is not DocumentKind.CREDIT_NOTE:
-            for name in ("global_discount", "withholding_total"):
-                value = getattr(self, name)
-                if value is not None and value < 0:
-                    raise ValueError(f"{name} must not be negative")
+        # C3 and C4, for every document kind: the credit note sign normalization
+        # never negates these two fields (stage 8 design, V-10).
+        for name in ("global_discount", "withholding_total"):
+            value = getattr(self, name)
+            if value is not None and value < 0:
+                raise ValueError(f"{name} must not be negative")
         return self
 
 

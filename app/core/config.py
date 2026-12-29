@@ -7,6 +7,7 @@ tracebacks, and validation errors never echo the raw input
 
 import os
 import socket
+from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -55,6 +56,11 @@ class Settings(BaseSettings):
     # SDK transport retries per call; the queue adds its own spaced retries.
     llm_sdk_max_retries: int = Field(default=1, ge=0, le=5)
     llm_fallbacks: bool = True
+
+    # --- Validation (stage 8) ---
+    # Multiplies every amount tolerance (h = u/2 x factor). Raise it only with
+    # evidence from evaluation data, e.g. 2 if issuers truncate instead of round.
+    amount_tolerance_factor: Decimal = Field(default=Decimal(1), gt=0, le=10, allow_inf_nan=False)
 
     # --- Worker (stage 6) ---
     worker_id: str = Field(

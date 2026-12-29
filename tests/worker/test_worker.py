@@ -86,7 +86,7 @@ def transient_failure() -> ProcessingFailure:
     ],
     ids=["txt", "pdf"],
 )
-def test_w01_w02_file_is_processed_to_completed(
+def test_w01_w02_file_is_processed_to_a_result(
     worker: Worker, submit_file: Submit, session_factory: sessionmaker[Session], content: bytes
 ) -> None:
     document_id = submit_file(content).document.id
@@ -94,7 +94,8 @@ def test_w01_w02_file_is_processed_to_completed(
     assert worker.run_once() is True
 
     s = state(session_factory, document_id)
-    assert s.document.status is DocumentStatus.COMPLETED
+    # The fake provider answers document_kind "other" (demo mode): INV_NOT_AN_INVOICE.
+    assert s.document.status is DocumentStatus.NEEDS_REVIEW
     assert s.document.normalized_text is not None
     assert "Invoice 2026-001" in s.document.normalized_text
     assert "Total: 110.00 EUR" in s.document.normalized_text
@@ -330,10 +331,10 @@ def test_w08_stale_worker_cannot_write(
     fast_job = fast.claim()
     assert fast_job is not None
 
-    outcome = extractor.extract(Profile.CUSTOMER_MESSAGE, "x")
-    assert slow.complete(slow_job, "late text", outcome) is False
+    run = extractor.extract(Profile.CUSTOMER_MESSAGE, "x")
+    assert slow.complete(slow_job, "late text", run, None) is False
     assert slow.fail(slow_job, transient_failure()) is False
-    assert fast.complete(fast_job, "fresh text", outcome) is True
+    assert fast.complete(fast_job, "fresh text", run, None) is True
 
     s = state(session_factory, document_id)
     assert len(s.results) == 1 and s.results[0].job_id == fast_job.job_id

@@ -33,6 +33,7 @@ def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         "LLM_SDK_MAX_RETRIES",
         "JOB_LOCK_TIMEOUT_SECONDS",
         "PDF_EXTRACTION_TIMEOUT_SECONDS",
+        "AMOUNT_TOLERANCE_FACTOR",
     ):
         monkeypatch.delenv(name, raising=False)
     # Required everywhere; individual tests override or remove it.
@@ -196,3 +197,16 @@ def test_l08_llm_errors_never_echo_the_key(monkeypatch: pytest.MonkeyPatch) -> N
     with pytest.raises(ValidationError) as excinfo:
         _settings()
     assert API_KEY not in str(excinfo.value)
+
+
+def test_amount_tolerance_factor(monkeypatch: pytest.MonkeyPatch) -> None:
+    from decimal import Decimal
+
+    monkeypatch.setenv("DATABASE_URL", VALID_URL)
+    assert _settings().amount_tolerance_factor == Decimal(1)
+    monkeypatch.setenv("AMOUNT_TOLERANCE_FACTOR", "2.5")
+    assert _settings().amount_tolerance_factor == Decimal("2.5")
+    for bad in ("0", "-1", "10.01", "nan", "inf"):
+        monkeypatch.setenv("AMOUNT_TOLERANCE_FACTOR", bad)
+        with pytest.raises(ValidationError, match="amount_tolerance_factor"):
+            _settings()

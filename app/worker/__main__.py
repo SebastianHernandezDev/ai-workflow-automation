@@ -13,6 +13,7 @@ from app.processing.storage import LocalFileStorage
 from app.processing.text_extraction import PdfLimits
 from app.services.extraction import LLMExtractor
 from app.services.pipeline import Pipeline
+from app.services.validation import ValidationService
 from app.worker.runner import Worker
 
 
@@ -43,6 +44,7 @@ def build_worker(settings: Settings, provider: LLMProvider, runner: asyncio.Runn
     pipeline = Pipeline(
         LocalFileStorage(settings.storage_dir),
         LLMExtractor(provider, runner.run),
+        validator=ValidationService(settings.amount_tolerance_factor),
         pdf_limits=PdfLimits(
             max_pages=settings.pdf_max_pages,
             timeout_seconds=settings.pdf_extraction_timeout_seconds,

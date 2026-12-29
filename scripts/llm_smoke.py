@@ -7,14 +7,16 @@ LLM_MODEL, LLM_EFFORT, LLM_MAX_TOKENS, LLM_TIMEOUT_SECONDS, LLM_SDK_MAX_RETRIES
 and LLM_FALLBACKS are read like the worker reads them. The database is not used.
 
 It first asks the Models API whether LLM_MODEL exists for your account, then
-extracts the document with the same LLMExtractor the worker uses and prints the
-validated data, the model that answered, the tokens and the estimated cost.
+extracts the document with the same LLMExtractor the worker uses (including
+the repair attempt) and prints each call, the validated data and the business
+rule findings of stage 8.
 """
 
 import asyncio
 import json
 import os
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 from pydantic import SecretStr
@@ -24,6 +26,7 @@ from app.domain.enums import Profile
 from app.llm.anthropic_provider import AnthropicProvider
 from app.processing.normalization import normalize_text
 from app.services.extraction import LLMExtractor
+from app.services.validation import ValidationService
 
 DEFAULT_DOCUMENT = Path(__file__).parent / "samples" / "invoice_synthetic.txt"
 
@@ -55,19 +58,27 @@ def main() -> int:
         try:
             model = runner.run(provider.retrieve_model())
             print(f"Model available: {model}")
-            outcome = LLMExtractor(provider, runner.run).extract(profile, text)
+            run = LLMExtractor(provider, runner.run).extract(profile, text)
         finally:
             runner.run(provider.aclose())
-    print(f"Validation status: {outcome.validation_status.value}")
-    print(f"Answered by: {outcome.llm_model} (stop_reason={outcome.stop_reason})")
-    print(f"Tokens: {outcome.input_tokens} in, {outcome.output_tokens} out")
-    print(f"Estimated cost (USD): {outcome.estimated_cost_usd}")
-    print(f"Latency: {outcome.latency_ms} ms")
-    if outcome.issue is not None:
-        print(f"Issue: {outcome.issue.code}: {outcome.issue.message}")
-        print(outcome.raw_output)
+    for outcome in run.outcomes:
+        print(f"[{outcome.call_kind.value}] status: {outcome.validation_status.value}")
+        print(f"  Answered by: {outcome.llm_model} (stop_reason={outcome.stop_reason})")
+        print(f"  Tokens: {outcome.input_tokens} in, {outcome.output_tokens} out")
+        print(f"  Estimated cost (USD): {outcome.estimated_cost_usd}")
+        print(f"  Latency: {outcome.latency_ms} ms")
+        if outcome.issue is not None:
+            print(f"  Issue: {outcome.issue.code}: {outcome.issue.message}")
+    final = run.final
+    if final.data is None:
+        print(final.raw_output)
         return 1
-    print(json.dumps(outcome.data, indent=2, ensure_ascii=False))
+    print(json.dumps(final.data, indent=2, ensure_ascii=False))
+    service = ValidationService()
+    report = service.validate(profile, final.data, service.context(text, datetime.now(UTC).date()))
+    print(f"Business rules: {report.status.value}")
+    for issue in report.issues:
+        print(f"  {issue.severity.value} {issue.code} ({issue.field_path}): {issue.message}")
     return 0
 
 

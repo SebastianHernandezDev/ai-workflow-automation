@@ -5,7 +5,7 @@ import uuid
 from sqlalchemy import exists, select
 from sqlalchemy.orm import Session, joinedload
 
-from app.db.models import Document, ProcessingError, ProcessingJob
+from app.db.models import Document, ExtractionResult, ProcessingError, ProcessingJob
 from app.domain.enums import DocumentStatus, JobStatus, Profile
 
 ACTIVE_JOB_STATUSES = (JobStatus.QUEUED, JobStatus.RUNNING)
@@ -24,7 +24,7 @@ def get_document_with_result(db: Session, document_id: uuid.UUID) -> Document | 
     return db.scalars(
         select(Document)
         .where(Document.id == document_id)
-        .options(joinedload(Document.current_result))
+        .options(joinedload(Document.current_result).selectinload(ExtractionResult.issues))
     ).one_or_none()
 
 

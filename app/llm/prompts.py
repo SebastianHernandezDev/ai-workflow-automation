@@ -14,7 +14,10 @@ from importlib import resources
 
 from app.domain.enums import Profile
 
-_DELIMITER = re.compile(r"<(\s*/?\s*)(document|message_metadata)", re.IGNORECASE)
+_DELIMITER = re.compile(
+    r"<(\s*/?\s*)(document|message_metadata|previous_answer|validation_errors)", re.IGNORECASE
+)
+REPAIR_PROMPT_VERSION = "v1"
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,7 +36,7 @@ def system_prompt(profile: Profile, version: str) -> str:
 
 
 def neutralize_delimiters(text: str) -> str:
-    """Turn ``<document>``, ``</document>`` and the metadata tags into inert text."""
+    """Turn ``<document>``, ``</document>`` and the other block tags into inert text."""
     return _DELIMITER.sub(lambda match: f"&lt;{match.group(1)}{match.group(2)}", text)
 
 
@@ -55,3 +58,30 @@ def user_message(text: str, context: SourceContext | None = None) -> str:
         parts.append("<message_metadata>\n" + "\n".join(lines) + "\n</message_metadata>")
     parts.append(f"<document>\n{neutralize_delimiters(text)}\n</document>")
     return "\n\n".join(parts)
+
+
+@cache
+def repair_instructions(version: str = REPAIR_PROMPT_VERSION) -> str:
+    return (
+        resources.files("app.llm")
+        .joinpath("prompts", f"repair_{version}.md")
+        .read_text(encoding="utf-8")
+    )
+
+
+def repair_system_prompt(profile: Profile, version: str) -> str:
+    """The profile's own instructions followed by the repair instructions."""
+    return system_prompt(profile, version) + "\n\n" + repair_instructions()
+
+
+def repair_message(
+    text: str, previous_answer: str, errors: list[str], context: SourceContext | None = None
+) -> str:
+    """Single-turn repair request (stage 8 design, V-3): every block is neutralized."""
+    first = user_message(text, context)
+    answer = neutralize_delimiters(previous_answer)
+    error_lines = "\n".join(neutralize_delimiters(" ".join(line.split())) for line in errors)
+    return (
+        f"{first}\n\n<previous_answer>\n{answer}\n</previous_answer>"
+        f"\n\n<validation_errors>\n{error_lines}\n</validation_errors>"
+    )

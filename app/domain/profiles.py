@@ -1,7 +1,8 @@
 """Extraction profiles: what each accepts and which schema and prompt it uses.
 
 A third profile is a new entry here plus its schema and prompt files; the
-pipeline does not change. Business rules join each profile in stage 8.
+pipeline does not change. ``rules`` run in order on every valid result
+(stage 8 design, V-1).
 """
 
 from dataclasses import dataclass
@@ -10,6 +11,9 @@ from pydantic import BaseModel
 
 from app.domain.enums import Profile
 from app.schemas.extraction import SCHEMA_VERSION, CustomerMessageExtraction, InvoiceExtraction
+from app.validators.context import Rule
+from app.validators.invoice_rules import INVOICE_RULES
+from app.validators.message_rules import MESSAGE_RULES
 
 PDF = "application/pdf"
 TEXT = "text/plain"
@@ -23,6 +27,7 @@ class ProfileDefinition:
     output_model: type[BaseModel]
     schema_version: str
     prompt_version: str
+    rules: tuple[Rule, ...] = ()
 
 
 PROFILES: dict[Profile, ProfileDefinition] = {
@@ -33,6 +38,7 @@ PROFILES: dict[Profile, ProfileDefinition] = {
         output_model=InvoiceExtraction,
         schema_version=SCHEMA_VERSION,
         prompt_version="v1",
+        rules=INVOICE_RULES,
     ),
     Profile.CUSTOMER_MESSAGE: ProfileDefinition(
         name=Profile.CUSTOMER_MESSAGE,
@@ -41,5 +47,6 @@ PROFILES: dict[Profile, ProfileDefinition] = {
         output_model=CustomerMessageExtraction,
         schema_version=SCHEMA_VERSION,
         prompt_version="v1",
+        rules=MESSAGE_RULES,
     ),
 }

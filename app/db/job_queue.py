@@ -15,7 +15,13 @@ from typing import Protocol
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.db.models import Document, ExtractionResult, ProcessingError, ProcessingJob
+from app.db.models import (
+    Document,
+    ExtractionResult,
+    ProcessingError,
+    ProcessingJob,
+    ValidationIssue,
+)
 from app.domain.enums import (
     DocumentStatus,
     ErrorStage,
@@ -26,7 +32,8 @@ from app.domain.enums import (
 )
 from app.llm.prompts import SourceContext
 from app.processing.errors import ProcessingFailure
-from app.services.extraction import ExtractionOutcome
+from app.services.extraction import ExtractionOutcome, ExtractionRun
+from app.services.validation import ValidationReport
 
 JITTER_RATIO = 0.2
 
@@ -62,7 +69,11 @@ class JobQueue(Protocol):
     def claim(self) -> ClaimedJob | None: ...
 
     def complete(
-        self, job: ClaimedJob, normalized_text: str, outcome: ExtractionOutcome
+        self,
+        job: ClaimedJob,
+        normalized_text: str,
+        run: ExtractionRun,
+        report: ValidationReport | None,
     ) -> bool: ...
 
     def fail(self, job: ClaimedJob, failure: ProcessingFailure) -> bool: ...
@@ -82,11 +93,35 @@ def _source_context(document: Document) -> SourceContext | None:
     )
 
 
-def _document_status(outcome: ExtractionOutcome) -> DocumentStatus:
-    # Stage 7 decision 5: an unusable output goes to a person, not to failed.
-    if outcome.validation_status is ValidationStatus.VALID:
-        return DocumentStatus.COMPLETED
-    return DocumentStatus.NEEDS_REVIEW
+# Stage 8 design, V-2: the single status table of the schema design.
+DOCUMENT_STATUS = {
+    ValidationStatus.VALID: DocumentStatus.COMPLETED,
+    ValidationStatus.RULE_VIOLATIONS: DocumentStatus.NEEDS_REVIEW,
+    ValidationStatus.INVALID_SCHEMA: DocumentStatus.FAILED,
+}
+
+
+def _result_row(
+    job: ClaimedJob, outcome: ExtractionOutcome, status: ValidationStatus
+) -> ExtractionResult:
+    return ExtractionResult(
+        document_id=job.document_id,
+        job_id=job.job_id,
+        profile=job.profile,
+        schema_version=outcome.schema_version,
+        prompt_version=outcome.prompt_version,
+        llm_provider=outcome.llm_provider,
+        llm_model=outcome.llm_model,
+        call_kind=outcome.call_kind,
+        raw_output=outcome.raw_output,
+        data=outcome.data,
+        validation_status=status,
+        stop_reason=outcome.stop_reason,
+        input_tokens=outcome.input_tokens,
+        output_tokens=outcome.output_tokens,
+        latency_ms=outcome.latency_ms,
+        estimated_cost_usd=outcome.estimated_cost_usd,
+    )
 
 
 class PostgresJobQueue:
@@ -138,50 +173,64 @@ class PostgresJobQueue:
                 context=_source_context(document),
             )
 
-    def complete(self, job: ClaimedJob, normalized_text: str, outcome: ExtractionOutcome) -> bool:
+    def complete(
+        self,
+        job: ClaimedJob,
+        normalized_text: str,
+        run: ExtractionRun,
+        report: ValidationReport | None,
+    ) -> bool:
+        """Results, issues, errors and document status in one transaction (V-11)."""
         with self.session_factory.begin() as db:
             owned = self._lock_if_owned(db, job)
             if owned is None:
                 return False
             document = db.get_one(Document, job.document_id, with_for_update=True)
-            result = ExtractionResult(
-                document_id=job.document_id,
-                job_id=job.job_id,
-                profile=job.profile,
-                schema_version=outcome.schema_version,
-                prompt_version=outcome.prompt_version,
-                llm_provider=outcome.llm_provider,
-                llm_model=outcome.llm_model,
-                call_kind=outcome.call_kind,
-                raw_output=outcome.raw_output,
-                data=outcome.data,
-                validation_status=outcome.validation_status,
-                stop_reason=outcome.stop_reason,
-                input_tokens=outcome.input_tokens,
-                output_tokens=outcome.output_tokens,
-                latency_ms=outcome.latency_ms,
-                estimated_cost_usd=outcome.estimated_cost_usd,
-            )
-            db.add(result)
+            final = run.final
+            final_status = report.status if report is not None else final.validation_status
+            rows = [
+                _result_row(
+                    job, outcome, final_status if outcome is final else outcome.validation_status
+                )
+                for outcome in run.outcomes
+            ]
+            db.add_all(rows)
             db.flush()
+            current = rows[-1]
+            for issue in report.issues if report is not None else ():
+                db.add(
+                    ValidationIssue(
+                        result_id=current.id,
+                        field_path=issue.field_path,
+                        code=issue.code,
+                        severity=issue.severity,
+                        message=issue.message,
+                        details=issue.details,
+                    )
+                )
             # Status and current result in the same UPDATE (ck_documents_result_required).
             document.normalized_text = normalized_text
-            document.current_result_id = result.id
-            document.status = _document_status(outcome)
-            if outcome.issue is not None:
-                # The output is unusable but the call worked: recorded, not retried.
+            document.current_result_id = current.id
+            document.status = DOCUMENT_STATUS[final_status]
+            if final.issue is not None:
+                # The calls worked but the output is unusable: recorded, not retried.
                 db.add(
                     ProcessingError(
                         document_id=job.document_id,
                         job_id=job.job_id,
-                        stage=outcome.issue.stage,
-                        error_code=outcome.issue.code,
-                        message=outcome.issue.message,
+                        stage=final.issue.stage,
+                        error_code=final.issue.code,
+                        message=final.issue.message,
                         retryable=False,
-                        details={"attempt": owned.attempts, "result_id": str(result.id)},
+                        details={
+                            "attempt": owned.attempts,
+                            "result_id": str(current.id),
+                            "calls": len(rows),
+                        },
                     )
                 )
-            self._release(owned, JobStatus.SUCCEEDED)
+            failed = final_status is ValidationStatus.INVALID_SCHEMA
+            self._release(owned, JobStatus.FAILED if failed else JobStatus.SUCCEEDED)
             return True
 
     def fail(self, job: ClaimedJob, failure: ProcessingFailure) -> bool:

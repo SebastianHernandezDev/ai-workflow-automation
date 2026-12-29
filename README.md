@@ -65,8 +65,7 @@ under "Implemented" exists today.
 - Pydantic extraction schemas v1.0 for `invoice` and `customer_message`
   (fields, types, enums, nulls, format checks). The answer is requested with
   structured outputs and always validated again in our code, on the raw text;
-  an answer that fails validation is kept and the document goes to
-  `needs_review`.
+  an answer that fails validation is kept, never discarded.
 - Versioned prompts in `app/llm/prompts/`. The document travels between
   delimiters, declared as untrusted data, and cannot close its own block; the
   model gets no tools.
@@ -78,10 +77,37 @@ under "Implemented" exists today.
   versions, tokens, latency and an estimated cost (`NULL` when the model's
   price is unknown).
 
+**Implemented (stage 8: validation and persistence)**
+
+- Business rules in `app/validators/`, pure functions run in order for each
+  profile: 13 invoice rules with 19 issue codes, and 7 customer message rules (required fields per
+  document kind, dates, identifiers that must appear in the source text,
+  action/intent compatibility, email and language checks...).
+- Invoice reconciliation by accounting scenarios (discount separate, with tax
+  or inside the lines; subtotal before or after it; withholding), with
+  tolerances derived from currency rounding (ISO 4217 minor units) and exact
+  `Decimal` arithmetic. The scenario catalog is a data table, so tests inspect
+  it directly. An error is raised only when no reading of the amounts fits;
+  when the data cannot prove it either way the result is a warning.
+- One repair attempt when the answer does not match the schema: a fresh
+  request with the document, the previous answer and the list of errors. Both
+  calls are stored (`call_kind` `initial` and `repair`).
+- Final status: `completed` (valid, warnings allowed), `needs_review` (at
+  least one rule error) or `failed` (no usable answer). Results, issues and
+  status are written in one transaction, and `GET /api/v1/documents/{id}`
+  returns the validated data and the issues.
+- Unit tests for every numeric case of the design, property tests with
+  Hypothesis over an independent invoice generator, and design mutation tests.
+
+**Demo mode.** Without an API key the worker runs with the fake provider. Its
+canned answers are empty on purpose, so a demo invoice ends in
+`needs_review` with `INV_NOT_AN_INVOICE`, and a demo message in `completed`
+with warnings. The extraction with the real Claude API is implemented and
+covered by tests against a mocked API, but it has **not been verified against
+the real service yet**.
+
 **Planned (not implemented yet)**
 
-- Business validation rules (totals reconciliation, values present in the
-  source), the repair attempt and validation issues: stage 8.
 - Evaluation set and tuning of effort and model: stage 9.
 - Full Docker setup for API and worker: stage 10.
 
@@ -139,6 +165,13 @@ uv run pytest
 
 Tests never call the real API. The one test that does (`-m llm`) runs only
 with `RUN_LLM_TESTS=1` and is not part of CI.
+
+Property tests use a fixed seed and a few hundred examples per property. For a
+long local run (about 20,000 examples each, a few minutes):
+
+```bash
+HYPOTHESIS_PROFILE=long uv run pytest tests/validators/test_properties.py
+```
 
 ## Development
 

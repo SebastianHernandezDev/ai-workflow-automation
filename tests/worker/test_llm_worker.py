@@ -3,10 +3,16 @@
 import asyncio
 from collections.abc import Callable
 
-import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.domain.enums import DocumentStatus, ErrorStage, JobStatus, Profile, ValidationStatus
+from app.domain.enums import (
+    CallKind,
+    DocumentStatus,
+    ErrorStage,
+    JobStatus,
+    Profile,
+    ValidationStatus,
+)
 from app.llm.fake_provider import FakeLLMProvider, fake_response
 from app.services.extraction import LLMExtractor
 from app.services.ingestion import IngestionResult
@@ -17,7 +23,8 @@ from tests.llm.samples import as_json, invoice
 from tests.worker.test_worker import QueueFactory, state
 
 Submit = Callable[..., IngestionResult]
-INVOICE_TEXT = b"Invoice F-2026-0042\nTotal: 1493.75 EUR"
+# Contains the identifiers of the sample invoice, so INV_VALUE_NOT_IN_SOURCE stays quiet.
+INVOICE_TEXT = b"Example Supplies SL, NIF B12345678\nInvoice F-2026-0042\nTotal: 1493.75 EUR"
 
 
 def test_l01_invoice_reaches_completed_with_validated_data(
@@ -60,46 +67,58 @@ def test_l01_message_prompt_carries_its_metadata(
     assert "received_at: 20" in content
 
 
-@pytest.mark.parametrize(
-    ("response", "code", "stage"),
-    [
-        (
-            fake_response(as_json(invoice(currency="XYZ"))),
-            "LLM_LOCAL_VALIDATION_FAILED",
-            ErrorStage.VALIDATION,
-        ),
-        (
-            fake_response('{"document_kind": "inv', stop_reason="max_tokens"),
-            "LLM_OUTPUT_TRUNCATED",
-            ErrorStage.LLM,
-        ),
-    ],
-    ids=["invalid", "truncated"],
-)
-def test_l03_unusable_output_is_kept_for_review(
+def test_v02_repair_that_fails_again_ends_failed(
     worker: Worker,
     fake_provider: FakeLLMProvider,
     submit_file: Submit,
     session_factory: sessionmaker[Session],
-    response: object,
-    code: str,
-    stage: ErrorStage,
 ) -> None:
-    fake_provider.responses.append(response)  # type: ignore[arg-type]
+    """V-02: two invalid answers give two invalid_schema results and a failed document."""
+    first = fake_response(as_json(invoice(currency="XYZ")))
+    second = fake_response(as_json(invoice(currency="ABC")))
+    fake_provider.responses += [first, second]
     document_id = submit_file(INVOICE_TEXT).document.id
 
     worker.run_once()
 
     s = state(session_factory, document_id)
-    assert s.document.status is DocumentStatus.NEEDS_REVIEW
+    assert s.document.status is DocumentStatus.FAILED
+    initial, repair = sorted(s.results, key=lambda r: r.id)
+    assert [r.call_kind for r in (initial, repair)] == [CallKind.INITIAL, CallKind.REPAIR]
+    assert {r.validation_status for r in s.results} == {ValidationStatus.INVALID_SCHEMA}
+    assert (initial.raw_output, repair.raw_output) == (first.text, second.text)
+    assert repair.prompt_version == "v1/repair_v1"
+    assert s.document.current_result_id == repair.id
+    assert [(e.error_code, e.stage, e.retryable) for e in s.errors] == [
+        ("LLM_LOCAL_VALIDATION_FAILED", ErrorStage.VALIDATION, False)
+    ]
+    assert s.errors[0].details["result_id"] == str(repair.id)
+    assert s.jobs[0].status is JobStatus.FAILED and s.jobs[0].attempts == 1
+    assert fake_provider.calls == 2
+    assert worker.run_once() is False  # not retried
+
+
+def test_v03_truncated_output_is_not_repaired(
+    worker: Worker,
+    fake_provider: FakeLLMProvider,
+    submit_file: Submit,
+    session_factory: sessionmaker[Session],
+) -> None:
+    """V-03: max_tokens gives one result, no repair call and a failed document."""
+    response = fake_response('{"document_kind": "inv', stop_reason="max_tokens")
+    fake_provider.responses.append(response)
+    document_id = submit_file(INVOICE_TEXT).document.id
+
+    worker.run_once()
+
+    s = state(session_factory, document_id)
+    assert s.document.status is DocumentStatus.FAILED
     [result] = s.results
-    assert result.validation_status is ValidationStatus.INVALID_SCHEMA
-    assert result.data is None
-    assert result.raw_output == response.text  # type: ignore[attr-defined]
+    assert result.validation_status is ValidationStatus.INVALID_SCHEMA and result.data is None
+    assert result.raw_output == response.text
     assert s.document.current_result_id == result.id
-    assert [(e.error_code, e.stage, e.retryable) for e in s.errors] == [(code, stage, False)]
-    assert s.errors[0].details["result_id"] == str(result.id)
-    assert s.jobs[0].status is JobStatus.SUCCEEDED and s.jobs[0].attempts == 1
+    assert [(e.error_code, e.stage) for e in s.errors] == [("LLM_OUTPUT_TRUNCATED", ErrorStage.LLM)]
+    assert fake_provider.calls == 1
 
 
 def test_l03_schema_enforcement_failure_is_retried_by_the_queue(

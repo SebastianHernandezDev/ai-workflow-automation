@@ -41,14 +41,15 @@ def test_currency_is_normalized_and_must_exist() -> None:
             InvoiceExtraction.model_validate_json(as_json(invoice(currency=bad)))
 
 
+@pytest.mark.parametrize("kind", ["invoice", "credit_note", "proforma", "receipt", "other"])
 @pytest.mark.parametrize("field", ["global_discount", "withholding_total"])
-def test_c3_c4_negative_deductions_are_rejected(field: str) -> None:
+def test_c3_c4_negative_deductions_are_rejected(field: str, kind: str) -> None:
+    # U6-30, U6-31 and V-10: also on credit notes, whose sign normalization
+    # never negates these two fields.
     with pytest.raises(ValidationError):
-        InvoiceExtraction.model_validate_json(as_json(invoice(**{field: "-5.00"})))
-    # On credit notes C3/C4 apply after the stage 8 sign normalization.
-    InvoiceExtraction.model_validate_json(
-        as_json(invoice(document_kind="credit_note", **{field: "-5.00"}))
-    )
+        InvoiceExtraction.model_validate_json(
+            as_json(invoice(document_kind=kind, **{field: "-5.00"}))
+        )
 
 
 def test_every_key_is_required_and_extra_keys_are_forbidden() -> None:

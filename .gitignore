@@ -21,3 +21,4 @@ storage/
 .idea/
 .vscode/
 .DS_Store
+.hypothesis/

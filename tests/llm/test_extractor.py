@@ -38,7 +38,9 @@ def extract(
         provider.failures.append(response)
     else:
         provider.responses.append(response)
-    return LLMExtractor(provider, runner.run).extract(Profile.INVOICE, "Invoice text"), provider
+    run = LLMExtractor(provider, runner.run).extract(Profile.INVOICE, "Invoice text")
+    # The first call; repair attempts are covered in tests/llm/test_repair.py.
+    return run.outcomes[0], provider
 
 
 def test_l03_end_turn_valid(runner: asyncio.Runner) -> None:
@@ -155,6 +157,8 @@ def test_l07_unknown_model_price_is_stored_as_unknown(runner: asyncio.Runner) ->
 
 
 def test_fake_provider_results_are_marked_fake(runner: asyncio.Runner) -> None:
-    outcome = LLMExtractor(FakeLLMProvider(), runner.run).extract(Profile.CUSTOMER_MESSAGE, "hi")
+    outcome = (
+        LLMExtractor(FakeLLMProvider(), runner.run).extract(Profile.CUSTOMER_MESSAGE, "hi").final
+    )
     assert outcome.llm_provider == "fake" and outcome.llm_model == "fake-llm-v1"
     assert outcome.validation_status is ValidationStatus.VALID

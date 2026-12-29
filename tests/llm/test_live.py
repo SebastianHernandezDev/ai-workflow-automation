@@ -34,7 +34,7 @@ def test_l10_synthetic_invoice_with_the_real_provider() -> None:
     with asyncio.Runner() as runner:
         try:
             runner.run(provider.retrieve_model())
-            outcome = LLMExtractor(provider, runner.run).extract(Profile.INVOICE, text)
+            outcome = LLMExtractor(provider, runner.run).extract(Profile.INVOICE, text).final
         finally:
             runner.run(provider.aclose())
 
