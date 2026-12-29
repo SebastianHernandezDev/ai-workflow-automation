@@ -94,7 +94,7 @@ def test_w01_w02_file_is_processed_to_a_result(
     assert worker.run_once() is True
 
     s = state(session_factory, document_id)
-    # The fake provider answers document_kind "other" (demo mode): INV_NOT_AN_INVOICE.
+    # The fake answer is the demo invoice, whose identifiers are not in this text.
     assert s.document.status is DocumentStatus.NEEDS_REVIEW
     assert s.document.normalized_text is not None
     assert "Invoice 2026-001" in s.document.normalized_text

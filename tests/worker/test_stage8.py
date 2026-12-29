@@ -21,6 +21,7 @@ from tests.worker.test_llm_worker import INVOICE_TEXT
 from tests.worker.test_worker import state
 
 Submit = Callable[..., IngestionResult]
+DEMO_DOCUMENT = Path(__file__).parents[2] / "scripts" / "samples" / "invoice_synthetic.txt"
 API_KEY = "test-api-key-0123456789-abcdefghijklmnop"
 
 
@@ -106,16 +107,30 @@ def test_v04_the_three_final_statuses(
     assert state(session_factory, failed).document.status is DocumentStatus.FAILED
 
 
-def test_demo_mode_invoice_goes_to_review_as_not_an_invoice(
+def test_demo_mode_sample_invoice_completes(
     worker: Worker, submit_file: Submit, session_factory: sessionmaker[Session]
 ) -> None:
-    """The fake provider answers document_kind "other": a person decides (approved)."""
-    document_id = submit_file(INVOICE_TEXT).document.id
+    """Demo mode: the fake answer is the extraction of the synthetic sample invoice."""
+    document_id = submit_file(DEMO_DOCUMENT.read_bytes()).document.id
+    worker.run_once()
+    s = state(session_factory, document_id)
+    assert s.document.status is DocumentStatus.COMPLETED
+    [result] = s.results
+    assert result.llm_provider == "fake" and result.llm_model == "fake-llm-v1"
+    assert issues_of(session_factory, result.id) == []
+
+
+def test_demo_mode_other_invoice_goes_to_review(
+    worker: Worker, submit_file: Submit, session_factory: sessionmaker[Session]
+) -> None:
+    """Any other document: its identifiers are not in the source, so a person checks it."""
+    document_id = submit_file(b"Invoice 2026-001\nTotal: 110.00 EUR").document.id
     worker.run_once()
     s = state(session_factory, document_id)
     assert s.document.status is DocumentStatus.NEEDS_REVIEW
     [result] = s.results
-    assert [i.code for i in issues_of(session_factory, result.id)] == ["INV_NOT_AN_INVOICE"]
+    codes = [i.code for i in issues_of(session_factory, result.id)]
+    assert codes == ["INV_VALUE_NOT_IN_SOURCE"] * 2  # invoice_number, supplier.tax_id
 
 
 def test_v05_api_returns_data_and_issues(

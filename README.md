@@ -99,12 +99,14 @@ under "Implemented" exists today.
 - Unit tests for every numeric case of the design, property tests with
   Hypothesis over an independent invoice generator, and design mutation tests.
 
-**Demo mode.** Without an API key the worker runs with the fake provider. Its
-canned answers are empty on purpose, so a demo invoice ends in
-`needs_review` with `INV_NOT_AN_INVOICE`, and a demo message in `completed`
-with warnings. The extraction with the real Claude API is implemented and
-covered by tests against a mocked API, but it has **not been verified against
-the real service yet**.
+**Demo mode.** Without an API key the worker runs with the fake provider,
+whose answers are synthetic and stored with `llm_provider = "fake"`. Its
+invoice answer is the extraction of `scripts/samples/invoice_synthetic.txt`:
+that file reaches `completed` with no issues, and any other invoice goes to
+`needs_review` because its identifiers do not appear in the answer
+(`INV_VALUE_NOT_IN_SOURCE`). See "Try the demo" below. The extraction with the
+real Claude API is implemented and covered by tests against a mocked API, but
+it has **not been verified against the real service yet**.
 
 **Planned (not implemented yet)**
 
@@ -137,6 +139,22 @@ Interactive API docs: http://127.0.0.1:8000/docs (disabled when `APP_ENV=product
 curl -H "X-API-Key: $API_KEY" -F file=@invoice.pdf -F profile=invoice \
   http://127.0.0.1:8000/api/v1/documents
 ```
+
+## Try the demo
+
+With the API and the worker running (see "Local setup"), upload the sample
+invoice and read the result. PowerShell on Windows:
+
+```powershell
+$key = (Select-String -Path .env -Pattern '^API_KEY=').Line.Split('=', 2)[1]
+curl.exe -H "X-API-Key: $key" -F "file=@scripts/samples/invoice_synthetic.txt" -F "profile=invoice" http://127.0.0.1:8000/api/v1/documents
+curl.exe -H "X-API-Key: $key" http://127.0.0.1:8000/api/v1/documents/<id>
+```
+
+The second call shows `status`, the validated `data` (amounts as decimal
+strings) and the `issues`. Uploading the same file again returns the existing
+document (`duplicate: true`); use `POST /api/v1/documents/<id>/reprocess` to
+run it again. The same calls work from http://127.0.0.1:8000/docs.
 
 ## Using Claude
 

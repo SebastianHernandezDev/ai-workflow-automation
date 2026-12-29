@@ -13,27 +13,57 @@ from app.llm.provider import LLMRequest, LLMResponse
 
 FAKE_MODEL = "fake-llm-v1"
 
-_EMPTY_PARTY = {"name": None, "tax_id": None, "address": None, "email": None}
-
-# Valid against the v1.0 schemas, and obviously not real data.
-CANNED_OUTPUTS: dict[str, dict[str, Any]] = {
-    "InvoiceExtraction": {
-        "document_kind": "other",
-        "invoice_number": None,
-        "referenced_invoice_number": None,
-        "issue_date": None,
-        "due_date": None,
-        "currency": None,
-        "supplier": _EMPTY_PARTY,
-        "customer": _EMPTY_PARTY,
-        "line_items": [],
-        "line_amounts_include_tax": None,
-        "subtotal": None,
-        "global_discount": None,
-        "tax_total": None,
-        "withholding_total": None,
-        "total": None,
+# Demo invoice: the extraction of scripts/samples/invoice_synthetic.txt, a
+# synthetic document. Run against that file, a demo reaches ``completed``;
+# against any other invoice, the rules report the identifiers that do not
+# appear in it (INV_VALUE_NOT_IN_SOURCE) and the document goes to review.
+DEMO_INVOICE: dict[str, Any] = {
+    "document_kind": "invoice",
+    "invoice_number": "F-2026-0042",
+    "referenced_invoice_number": None,
+    "issue_date": "2026-03-03",
+    "due_date": "2026-04-02",
+    "currency": "EUR",
+    "supplier": {
+        "name": "Ejemplo Servicios Digitales SL",
+        "tax_id": "B00000000",
+        "address": "Calle Inventada 12, 28000 Madrid",
+        "email": "facturacion@ejemplo.invalid",
     },
+    "customer": {
+        "name": "Cliente de Prueba SA",
+        "tax_id": "A00000000",
+        "address": "Avenida Ficticia 5, 08000 Barcelona",
+        "email": None,
+    },
+    "line_items": [
+        {
+            "description": "Desarrollo backend (horas)",
+            "quantity": "10",
+            "unit_price": "95.00",
+            "amount": "950.00",
+            "tax_rate": "21",
+        },
+        {
+            "description": "Revisión de arquitectura",
+            "quantity": "2",
+            "unit_price": "120.00",
+            "amount": "240.00",
+            "tax_rate": "21",
+        },
+    ],
+    "line_amounts_include_tax": False,
+    "subtotal": "1190.00",
+    "global_discount": None,
+    "tax_total": "249.90",
+    "withholding_total": None,
+    "total": "1439.90",
+}
+
+# Valid against the v1.0 schemas, synthetic and never real data: every result
+# is stored with llm_provider="fake" and llm_model="fake-llm-v1".
+CANNED_OUTPUTS: dict[str, dict[str, Any]] = {
+    "InvoiceExtraction": DEMO_INVOICE,
     "CustomerMessageExtraction": {
         "language": None,
         "intent": "other",
