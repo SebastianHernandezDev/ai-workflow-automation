@@ -41,7 +41,7 @@ class Pipeline:
             text = self._source_text(job)
             normalized = checked_normalized_text(text, self.max_text_chars)
             stage = ErrorStage.LLM
-            outcome = self.extractor.extract(job.profile, normalized)
+            outcome = self.extractor.extract(job.profile, normalized, job.context)
         except ProcessingFailure:
             raise
         except Exception as exc:

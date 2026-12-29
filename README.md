@@ -54,18 +54,38 @@ under "Implemented" exists today.
   immediate failure for permanent ones, every failure recorded in
   `processing_errors`. Jobs of a crashed worker are recovered after a lock
   timeout; graceful shutdown on SIGTERM/SIGINT.
-- **The extraction step is simulated.** Until stage 7 the worker uses a fake
-  extractor: results are stored with `llm_provider = "fake"` and contain no
-  real data.
+
+**Implemented (stage 7: LLM integration)**
+
+- `LLMProvider` port with two adapters: Anthropic Claude (official `anthropic`
+  SDK, `AsyncAnthropic`) and a deterministic fake. Only
+  `app/llm/anthropic_provider.py` imports the SDK. The default provider is the
+  fake one (`LLM_PROVIDER=fake`); its results are stored with
+  `llm_provider = "fake"` and contain no real data.
+- Pydantic extraction schemas v1.0 for `invoice` and `customer_message`
+  (fields, types, enums, nulls, format checks). The answer is requested with
+  structured outputs and always validated again in our code, on the raw text;
+  an answer that fails validation is kept and the document goes to
+  `needs_review`.
+- Versioned prompts in `app/llm/prompts/`. The document travels between
+  delimiters, declared as untrusted data, and cannot close its own block; the
+  model gets no tools.
+- Errors classified by the SDK's typed exceptions: timeouts, rate limits and
+  5xx are retried (at most 2 HTTP requests per queue attempt, 6 per document
+  with the defaults); authentication errors, bad requests and refusals are not.
+  Server-side refusal fallbacks are on by default (`LLM_FALLBACKS`).
+- Each result records the model that actually answered, the prompt and schema
+  versions, tokens, latency and an estimated cost (`NULL` when the model's
+  price is unknown).
 
 **Planned (not implemented yet)**
 
-- LLM integration (Anthropic Claude behind a provider interface, plus a fake
-  provider for tests): stage 7.
-- Pydantic extraction schemas and business validation rules: stage 8.
+- Business validation rules (totals reconciliation, values present in the
+  source), the repair attempt and validation issues: stage 8.
+- Evaluation set and tuning of effort and model: stage 9.
 - Full Docker setup for API and worker: stage 10.
 
-Supported extraction profiles (planned): `invoice` and `customer_message`.
+Extraction profiles: `invoice` and `customer_message`.
 
 ## Requirements
 
@@ -92,6 +112,21 @@ curl -H "X-API-Key: $API_KEY" -F file=@invoice.pdf -F profile=invoice \
   http://127.0.0.1:8000/api/v1/documents
 ```
 
+## Using Claude
+
+The worker uses the fake provider unless you set `LLM_PROVIDER=anthropic` and
+`ANTHROPIC_API_KEY` in `.env`. The default model is `claude-opus-5-6`
+(configurable with `LLM_MODEL`). It requires the organization's default 30-day
+data retention; under zero data retention use `claude-opus-5-5`.
+
+To check your access with a synthetic invoice, without the database (it makes
+one paid API call):
+
+```bash
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+uv run python scripts/llm_smoke.py
+```
+
 ## Tests
 
 The database tests need `TEST_DATABASE_URL`. The suite **drops and recreates**
@@ -101,6 +136,9 @@ at data you want to keep. Without the variable the database tests are skipped.
 ```bash
 uv run pytest
 ```
+
+Tests never call the real API. The one test that does (`-m llm`) runs only
+with `RUN_LLM_TESTS=1` and is not part of CI.
 
 ## Development
 

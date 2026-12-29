@@ -16,7 +16,15 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.models import Document, ExtractionResult, ProcessingError, ProcessingJob
-from app.domain.enums import DocumentStatus, ErrorStage, JobStatus, Profile, SourceType
+from app.domain.enums import (
+    DocumentStatus,
+    ErrorStage,
+    JobStatus,
+    Profile,
+    SourceType,
+    ValidationStatus,
+)
+from app.llm.prompts import SourceContext
 from app.processing.errors import ProcessingFailure
 from app.services.extraction import ExtractionOutcome
 
@@ -34,6 +42,8 @@ class ClaimedJob:
     mime_type: str | None
     storage_path: str | None
     message_text: str | None
+    # Metadata that reaches the prompt (messages only).
+    context: SourceContext | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +68,25 @@ class JobQueue(Protocol):
     def fail(self, job: ClaimedJob, failure: ProcessingFailure) -> bool: ...
 
     def requeue_orphans(self) -> int: ...
+
+
+def _source_context(document: Document) -> SourceContext | None:
+    if document.source_type is not SourceType.MESSAGE:
+        return None
+    metadata = document.source_metadata or {}
+    return SourceContext(
+        sender=metadata.get("sender"),
+        subject=metadata.get("subject"),
+        # The time this service received the message.
+        received_at=document.created_at,
+    )
+
+
+def _document_status(outcome: ExtractionOutcome) -> DocumentStatus:
+    # Stage 7 decision 5: an unusable output goes to a person, not to failed.
+    if outcome.validation_status is ValidationStatus.VALID:
+        return DocumentStatus.COMPLETED
+    return DocumentStatus.NEEDS_REVIEW
 
 
 class PostgresJobQueue:
@@ -106,6 +135,7 @@ class PostgresJobQueue:
                 message_text=(
                     document.normalized_text if document.source_type is SourceType.MESSAGE else None
                 ),
+                context=_source_context(document),
             )
 
     def complete(self, job: ClaimedJob, normalized_text: str, outcome: ExtractionOutcome) -> bool:
@@ -137,7 +167,20 @@ class PostgresJobQueue:
             # Status and current result in the same UPDATE (ck_documents_result_required).
             document.normalized_text = normalized_text
             document.current_result_id = result.id
-            document.status = DocumentStatus.COMPLETED
+            document.status = _document_status(outcome)
+            if outcome.issue is not None:
+                # The output is unusable but the call worked: recorded, not retried.
+                db.add(
+                    ProcessingError(
+                        document_id=job.document_id,
+                        job_id=job.job_id,
+                        stage=outcome.issue.stage,
+                        error_code=outcome.issue.code,
+                        message=outcome.issue.message,
+                        retryable=False,
+                        details={"attempt": owned.attempts, "result_id": str(result.id)},
+                    )
+                )
             self._release(owned, JobStatus.SUCCEEDED)
             return True
 

@@ -1,4 +1,4 @@
-"""C-01 to C-05: settings validation and secret handling."""
+"""C-01 to C-05 and L-08: settings validation and secret handling."""
 
 import os
 import subprocess
@@ -26,6 +26,13 @@ def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         "ANTHROPIC_API_KEY",
         "MAX_UPLOAD_BYTES",
         "STORAGE_DIR",
+        "LLM_PROVIDER",
+        "LLM_MODEL",
+        "LLM_FALLBACKS",
+        "LLM_TIMEOUT_SECONDS",
+        "LLM_SDK_MAX_RETRIES",
+        "JOB_LOCK_TIMEOUT_SECONDS",
+        "PDF_EXTRACTION_TIMEOUT_SECONDS",
     ):
         monkeypatch.delenv(name, raising=False)
     # Required everywhere; individual tests override or remove it.
@@ -133,3 +140,59 @@ def test_c05_database_tests_fail_instead_of_skipping_in_ci() -> None:
     )
     assert completed.returncode != 0
     assert "TEST_DATABASE_URL must be set when CI=true" in completed.stdout
+
+
+# --------------------------------------------------------------------- L-08
+
+
+def test_l08_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", VALID_URL)
+    settings = _settings()
+    assert settings.llm_provider == "fake"
+    assert settings.llm_model == "claude-opus-5-6"
+    assert settings.llm_effort == "medium"
+    assert settings.llm_fallbacks is True
+    assert settings.job_lock_timeout_seconds == 900
+    # 2 x ((1 + 1) x 120 + 1 x 8) + 30 = 526
+    assert settings.min_job_lock_timeout_seconds() == 526
+
+
+def test_l08_anthropic_provider_requires_a_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", VALID_URL)
+    monkeypatch.setenv("LLM_PROVIDER", "anthropic")
+    with pytest.raises(ValidationError, match="ANTHROPIC_API_KEY is required"):
+        _settings()
+    monkeypatch.setenv("ANTHROPIC_API_KEY", API_KEY)
+    settings = _settings()
+    assert settings.anthropic_api_key is not None
+    assert API_KEY not in repr(settings) and API_KEY not in str(settings)
+
+
+def test_l08_lock_timeout_must_cover_the_llm_calls(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", VALID_URL)
+    monkeypatch.setenv("JOB_LOCK_TIMEOUT_SECONDS", "526")
+    with pytest.raises(ValidationError, match="greater than 526"):
+        _settings()
+    monkeypatch.setenv("JOB_LOCK_TIMEOUT_SECONDS", "527")
+    assert _settings().job_lock_timeout_seconds == 527
+    monkeypatch.setenv("LLM_SDK_MAX_RETRIES", "3")  # 2 x (4 x 120 + 24) + 30 = 1038
+    with pytest.raises(ValidationError, match="greater than 1038"):
+        _settings()
+
+
+def test_l08_model_without_fallbacks_needs_them_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", VALID_URL)
+    monkeypatch.setenv("LLM_MODEL", "claude-haiku-5-5")
+    with pytest.raises(ValidationError, match="LLM_FALLBACKS=false"):
+        _settings()
+    monkeypatch.setenv("LLM_FALLBACKS", "false")
+    assert _settings().llm_fallbacks is False
+
+
+def test_l08_llm_errors_never_echo_the_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", VALID_URL)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", API_KEY)
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    with pytest.raises(ValidationError) as excinfo:
+        _settings()
+    assert API_KEY not in str(excinfo.value)

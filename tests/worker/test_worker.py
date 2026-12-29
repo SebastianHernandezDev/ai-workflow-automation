@@ -1,5 +1,6 @@
 """W-01 to W-08, W-11 to W-13: queue, pipeline and worker against PostgreSQL 18."""
 
+import asyncio
 import os
 import signal
 import subprocess
@@ -18,8 +19,10 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.db.job_queue import PostgresJobQueue
 from app.db.models import Document, ExtractionResult, ProcessingError, ProcessingJob
 from app.domain.enums import DocumentStatus, ErrorStage, JobStatus, Profile
+from app.llm.fake_provider import FakeLLMProvider
+from app.llm.provider import LLMError, LLMErrorKind, LLMRequest, LLMResponse
 from app.processing.errors import ProcessingFailure
-from app.services.extraction import ExtractionOutcome, FakeExtractor
+from app.services.extraction import LLMExtractor
 from app.services.ingestion import IngestionResult
 from app.services.pipeline import Pipeline
 from app.worker.runner import Worker
@@ -64,7 +67,11 @@ def state(factory: sessionmaker[Session], document_id: uuid.UUID) -> State:
         )
 
 
-def transient() -> ProcessingFailure:
+def transient() -> LLMError:
+    return LLMError(LLMErrorKind.TIMEOUT)
+
+
+def transient_failure() -> ProcessingFailure:
     return ProcessingFailure("LLM_TIMEOUT", ErrorStage.LLM, "The model timed out.", retryable=True)
 
 
@@ -159,12 +166,12 @@ def test_w04_future_run_after_is_not_claimed(
 
 def test_w05_transient_failures_retry_then_fail(
     worker: Worker,
-    extractor: FakeExtractor,
+    fake_provider: FakeLLMProvider,
     submit_message: Callable[[str], IngestionResult],
     session_factory: sessionmaker[Session],
 ) -> None:
     document_id = submit_message("retry me").document.id
-    extractor.failures = [transient(), transient(), transient()]
+    fake_provider.failures = [transient(), transient(), transient()]
 
     assert worker.run_once() is True
     s = state(session_factory, document_id)
@@ -184,12 +191,12 @@ def test_w05_transient_failures_retry_then_fail(
 
 def test_w05_retry_then_success(
     worker: Worker,
-    extractor: FakeExtractor,
+    fake_provider: FakeLLMProvider,
     submit_message: Callable[[str], IngestionResult],
     session_factory: sessionmaker[Session],
 ) -> None:
     document_id = submit_message("flaky").document.id
-    extractor.failures = [transient()]
+    fake_provider.failures = [transient()]
 
     worker.run_once()
     worker.run_once()
@@ -202,7 +209,7 @@ def test_w05_retry_then_success(
 def test_w05_retry_delay_is_applied(
     make_queue: QueueFactory,
     pipeline: Pipeline,
-    extractor: FakeExtractor,
+    fake_provider: FakeLLMProvider,
     submit_message: Callable[[str], IngestionResult],
     session_factory: sessionmaker[Session],
 ) -> None:
@@ -210,7 +217,7 @@ def test_w05_retry_delay_is_applied(
     queue.retry = type(queue.retry)(base_delay_seconds=60, max_delay_seconds=600)
     worker = Worker(queue, pipeline, poll_interval_seconds=0.01)
     document_id = submit_message("delayed").document.id
-    extractor.failures = [transient()]
+    fake_provider.failures = [transient()]
 
     worker.run_once()
 
@@ -310,6 +317,7 @@ def test_w07_worker_loop_recovers_orphans(
 
 def test_w08_stale_worker_cannot_write(
     make_queue: QueueFactory,
+    extractor: LLMExtractor,
     submit_message: Callable[[str], IngestionResult],
     session_factory: sessionmaker[Session],
 ) -> None:
@@ -322,9 +330,9 @@ def test_w08_stale_worker_cannot_write(
     fast_job = fast.claim()
     assert fast_job is not None
 
-    outcome = FakeExtractor().extract(Profile.CUSTOMER_MESSAGE, "x")
+    outcome = extractor.extract(Profile.CUSTOMER_MESSAGE, "x")
     assert slow.complete(slow_job, "late text", outcome) is False
-    assert slow.fail(slow_job, transient()) is False
+    assert slow.fail(slow_job, transient_failure()) is False
     assert fast.complete(fast_job, "fresh text", outcome) is True
 
     s = state(session_factory, document_id)
@@ -342,21 +350,28 @@ posix_signals = pytest.mark.skipif(
 
 
 @posix_signals
-def test_w11_sigterm_finishes_the_current_job(
+def test_w11_l11_sigterm_finishes_the_current_job(
     make_queue: QueueFactory,
     pipeline: Pipeline,
+    runner: asyncio.Runner,
     submit_message: Callable[[str], IngestionResult],
     session_factory: sessionmaker[Session],
 ) -> None:
     first = submit_message("first").document.id
     second = submit_message("second").document.id
+    handlers_during_call: list[object] = []
 
-    class SignalDuringExtraction(FakeExtractor):
-        def extract(self, profile: Profile, text: str) -> ExtractionOutcome:
-            os.kill(os.getpid(), signal.SIGTERM)  # arrives in the middle of the job
-            return super().extract(profile, text)
+    class SignalDuringCall(FakeLLMProvider):
+        async def complete(self, request: LLMRequest) -> LLMResponse:
+            # L-11: the event loop runner has not replaced the worker's handler.
+            handlers_during_call.append(signal.getsignal(signal.SIGINT))
+            os.kill(os.getpid(), signal.SIGTERM)  # arrives in the middle of the LLM call
+            await asyncio.sleep(0)
+            return await super().complete(request)
 
-    pipeline.extractor = SignalDuringExtraction()
+    # The runner's loop starts on its first call, after the handlers are installed,
+    # which is the order the worker process uses.
+    pipeline.extractor = LLMExtractor(SignalDuringCall(), runner.run)
     worker = Worker(make_queue("worker-a"), pipeline, poll_interval_seconds=0.01)
     previous = signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT)
     try:
@@ -368,6 +383,8 @@ def test_w11_sigterm_finishes_the_current_job(
 
     statuses = {state(session_factory, doc).document.status for doc in (first, second)}
     assert statuses == {DocumentStatus.COMPLETED, DocumentStatus.QUEUED}
+    assert len(handlers_during_call) == 1
+    assert handlers_during_call[0] not in (signal.default_int_handler, signal.SIG_DFL)
 
 
 @posix_signals
@@ -404,14 +421,14 @@ def test_w11_worker_process_exits_cleanly_on_sigterm(database_url: str, tmp_path
 
 def test_w12_stored_errors_are_safe(
     worker: Worker,
-    extractor: FakeExtractor,
+    fake_provider: FakeLLMProvider,
     submit_message: Callable[[str], IngestionResult],
     session_factory: sessionmaker[Session],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     sensitive = "IBAN ES9121000418450200051332"
     document_id = submit_message(f"Please refund to {sensitive}").document.id
-    extractor.failures = [RuntimeError(f"crash while handling {sensitive}")]
+    fake_provider.failures = [RuntimeError(f"crash while handling {sensitive}")]
 
     worker.run_once()
 

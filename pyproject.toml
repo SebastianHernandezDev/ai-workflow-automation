@@ -14,6 +14,7 @@ dependencies = [
     "uvicorn>=0.58,<0.59",
     "python-multipart>=0.0.37,<0.1",
     "pypdf>=7.4,<8",
+    "anthropic>=2.24,<3",
 ]
 
 [dependency-groups]
@@ -36,6 +37,9 @@ packages = ["app"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers --cov=app --cov-report=term-missing"
+markers = [
+    "llm: calls the real Anthropic API and costs money; runs only with RUN_LLM_TESTS=1",
+]
 
 [tool.coverage.run]
 branch = true
@@ -55,5 +59,5 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "S"]
 [tool.mypy]
 strict = true
 python_version = "3.12"
-files = ["app", "migrations", "tests"]
+files = ["app", "migrations", "scripts", "tests"]
 plugins = ["pydantic.mypy"]

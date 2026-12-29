@@ -45,7 +45,9 @@ class ExtractionResult(Base):
     # Exactly what the model returned, kept even when it does not parse (D-5).
     raw_output: Mapped[str] = mapped_column(Text)
     # Validated payload; amounts are JSON strings, never floats (D-9).
-    data: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # none_as_null: Python None must be SQL NULL, not the JSON value null, or
+    # ck_extraction_results_data_matches_status rejects invalid_schema results.
+    data: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     validation_status: Mapped[ValidationStatus] = mapped_column(StrEnumType(ValidationStatus, 16))
     stop_reason: Mapped[str | None] = mapped_column(String(32))
     input_tokens: Mapped[int | None] = mapped_column(Integer)

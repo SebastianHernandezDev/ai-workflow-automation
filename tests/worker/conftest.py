@@ -1,5 +1,6 @@
 """Worker tests use committed data: the queue opens its own transactions."""
 
+import asyncio
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -11,9 +12,10 @@ from app.db.job_queue import PostgresJobQueue, RetryPolicy
 from app.db.models import Document
 from app.db.session import create_session_factory
 from app.domain.enums import Profile
+from app.llm.fake_provider import FakeLLMProvider
 from app.processing.storage import LocalFileStorage
 from app.processing.text_extraction import PdfLimits
-from app.services.extraction import FakeExtractor
+from app.services.extraction import LLMExtractor
 from app.services.ingestion import IngestionResult, IngestionService, MessageInput
 from app.services.pipeline import Pipeline
 from app.worker.runner import Worker
@@ -37,8 +39,20 @@ def storage(tmp_path: Path) -> LocalFileStorage:
 
 
 @pytest.fixture
-def extractor() -> FakeExtractor:
-    return FakeExtractor()
+def runner() -> Iterator[asyncio.Runner]:
+    # Same arrangement as the worker process: one event loop for all calls.
+    with asyncio.Runner() as event_loop_runner:
+        yield event_loop_runner
+
+
+@pytest.fixture
+def fake_provider() -> FakeLLMProvider:
+    return FakeLLMProvider()
+
+
+@pytest.fixture
+def extractor(fake_provider: FakeLLMProvider, runner: asyncio.Runner) -> LLMExtractor:
+    return LLMExtractor(fake_provider, runner.run)
 
 
 @pytest.fixture
@@ -58,7 +72,7 @@ def make_queue(
 
 
 @pytest.fixture
-def pipeline(storage: LocalFileStorage, extractor: FakeExtractor) -> Pipeline:
+def pipeline(storage: LocalFileStorage, extractor: LLMExtractor) -> Pipeline:
     return Pipeline(storage, extractor, pdf_limits=PDF_LIMITS, max_text_chars=MAX_TEXT_CHARS)
 
 

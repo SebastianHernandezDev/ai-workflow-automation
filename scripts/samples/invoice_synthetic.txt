@@ -1,0 +1,27 @@
+FACTURA
+
+Ejemplo Servicios Digitales SL
+NIF: B00000000
+Calle Inventada 12, 28000 Madrid
+facturacion@ejemplo.invalid
+
+Factura n.º: F-2026-0042
+Fecha de emisión: 03/03/2026
+Vencimiento: 02/04/2026
+
+Cliente:
+Cliente de Prueba SA
+NIF: A00000000
+Avenida Ficticia 5, 08000 Barcelona
+
+Concepto                         Cantidad   Precio      Importe
+Desarrollo backend (horas)       10         95,00 €     950,00 €
+Revisión de arquitectura         2          120,00 €    240,00 €
+
+Los importes de las líneas no incluyen IVA.
+
+Base imponible:                                      1.190,00 €
+IVA 21 %:                                              249,90 €
+TOTAL:                                               1.439,90 €
+
+Documento sintético para pruebas. No corresponde a ninguna operación real.
